@@ -19665,7 +19665,8 @@ const { useState, useEffect, useMemo, useRef } = React;
         fornecedores,
         extrato,
         totalComprasFiltradas,
-        cruzadaMensal
+        cruzadaMensal,
+        comprasComparacao = []
       }) => {
         const fornecedoresUnicos = new Set(
           compras.filter((c) => c.fornecedor !== 'Sem fornecedor').map((c) => c.fornecedor)
@@ -19807,46 +19808,14 @@ const { useState, useEffect, useMemo, useRef } = React;
         // A matriz mês x fornecedor é a mesma que aparece na tela. Ela entra
         // no PDF antes dos detalhes por fornecedor para preservar a leitura
         // gerencial: fornecedor na linha, mês na coluna e totais nas pontas.
-        const tabelaMesFornecedor = visao === 'fornecedor' && cruzadaMensal && cruzadaMensal.colunas.length > 1
-          ? (() => {
-              const tamanhoFonte = cruzadaMensal.colunas.length >= 9
-                ? '6.2pt'
-                : cruzadaMensal.colunas.length >= 6
-                  ? '6.8pt'
-                  : '7.8pt';
-              const linhas = cruzadaMensal.linhas.map((l) => `<tr>
-                <td class="mes-fornecedor-nome"><b>${escaparHtml(l.nome)}</b></td>
-                ${l.valores.map((v) => `<td class="num mes-valor"${v > 0 && cruzadaMensal.maiorCelula > 0
-                  ? ` style="background:rgba(14,9,55,${(0.05 + (v / cruzadaMensal.maiorCelula) * 0.16).toFixed(3)})"`
-                  : ''}>${v > 0 ? formatCurrencyBR(v) : '<span class="quieto">—</span>'}</td>`).join('')}
-                <td class="num forte mes-total">${formatCurrencyBR(l.total)}</td>
-              </tr>`).join('');
-              const totais = cruzadaMensal.totaisPorMes.map((v) =>
-                `<td class="num forte">${v > 0 ? formatCurrencyBR(v) : '<span class="quieto">—</span>'}</td>`
-              ).join('');
-              return `<div class="mes-fornecedor-bloco">
-                <div class="mes-fornecedor-titulo">
-                  <b>Mês a mês</b>
-                  <span>quanto foi para cada fornecedor em cada mês</span>
-                </div>
-                <table class="t-mes-fornecedor" style="font-size:${tamanhoFonte}">
-                  <thead><tr>
-                    <th>Fornecedor</th>
-                    ${cruzadaMensal.rotulos.map((r) => `<th class="num">${escaparHtml(r)}</th>`).join('')}
-                    <th class="num">Total</th>
-                  </tr></thead>
-                  <tbody>
-                    ${linhas}
-                    <tr class="mes-total-linha">
-                      <td><b>Total do mês</b></td>
-                      ${totais}
-                      <td class="num forte">${formatCurrencyBR(cruzadaMensal.total)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>`;
-            })()
-          : '';
+        const tabelaMesFornecedor = visao === 'fornecedor' && cruzadaMensal?.colunas.length
+          ? Array.from({length: Math.ceil(cruzadaMensal.colunas.length / 4)}, (_, i) => {
+            const inicio = i * 4, fim = inicio + 4;
+            return `<div class="mes-fornecedor-bloco"><div class="mes-fornecedor-titulo"><b>Mês a mês</b><span>Bloco ${i+1}</span></div>
+              <table class="t-mes-fornecedor"><thead><tr><th>Fornecedor</th>${cruzadaMensal.rotulos.slice(inicio,fim).map(m=>`<th class="num">${escaparHtml(m)}</th>`).join('')}<th class="num">Subtotal</th></tr></thead>
+              <tbody>${cruzadaMensal.linhas.map(row=>`<tr><td><b>${escaparHtml(row.nome)}</b></td>${row.valores.slice(inicio,fim).map(v=>`<td class="num">${v>0?formatCurrencyBR(v):'—'}</td>`).join('')}<td class="num forte">${formatCurrencyBR(row.valores.slice(inicio,fim).reduce((s,v)=>s+v,0))}</td></tr>`).join('')}
+              <tr class="mes-total-linha"><td>Total do mês</td>${cruzadaMensal.totaisPorMes.slice(inicio,fim).map(v=>`<td class="num forte">${formatCurrencyBR(v)}</td>`).join('')}<td class="num forte">${formatCurrencyBR(cruzadaMensal.totaisPorMes.slice(inicio,fim).reduce((s,v)=>s+v,0))}</td></tr></tbody></table></div>`;
+          }).join('') : '';
 
         // O relatório completo acompanha a MESMA visualização escolhida na
         // página. Busca, categoria, período e demais filtros já chegam em
@@ -19874,14 +19843,22 @@ const { useState, useEffect, useMemo, useRef } = React;
     const variacao=pct!==null && Number.isFinite(pct) ? Math.abs(pct)<0.05 ? '<small>Sem alteração</small>' : `<small class="${pct>0?'sobe':'desce'}">${pct>0?'+':''}${pct.toFixed(1).replace('.',',')}%</small>` : '';
     const melhor = historico.reduce((best, compra) => compra.unidade === atual.unidade && Number(compra.custoUnit) > 0 && Number.isFinite(Number(compra.custoUnit)) && (!best || Number(compra.custoUnit) < Number(best.custoUnit)) ? compra : best, null);
     const melhorHtml = melhor ? '<b class="desce">' + escaparHtml(formatPrecoInsumo(melhor.custoUnit, melhor.unidade)) + '</b><small>' + (melhor.data ? formatDateBR(melhor.data) : 'Sem data') + '</small>' : '—';
-    const dataPreco=compra=>`${compra.data?formatDateBR(compra.data):'Sem data'} · ${escaparHtml(formatPrecoCompraComercial(compra))}`;
-    const anteriores=historico.slice(1).map(compra=>`<small class="historico-preco">${dataPreco(compra)}</small>`).join('');
+    const dataPreco=compra=>`<small class="historico-preco"><b>${compra.data?formatDateBR(compra.data):'Sem data'}</b><br>Qtd.: ${escaparHtml(formatQuantidadeCompra(compra))}<br>Preço: ${escaparHtml(formatPrecoCompraComercial(compra))}</small>`;
+    const anteriores=historico.slice(1,4).map(dataPreco).join('');
+    const outros = new Map();
+    for (const alt of comprasComparacao) {
+      if (!atual.itemId || alt.itemId !== atual.itemId || !alt.fornecedor || alt.fornecedor === 'Sem fornecedor' || normalizeName(alt.fornecedor) === normalizeName(atual.fornecedor) || alt.unidade !== atual.unidade || !(Number(alt.custoUnit)>0)) continue;
+      const chave = normalizeName(alt.fornecedor), ant = outros.get(chave);
+      if (!ant || ((alt.data||'')+'|'+(alt.criadoEm||'')) > ((ant.data||'')+'|'+(ant.criadoEm||''))) outros.set(chave,alt);
+    }
+    const alternativas = [...outros.values()].sort((a,b)=>a.custoUnit-b.custoUnit).map(alt=>`<small class="historico-preco"><b>${escaparHtml(alt.fornecedor)}</b><br><strong class="${alt.custoUnit<precoAtual?'desce':alt.custoUnit>precoAtual?'sobe':''}">${escaparHtml(formatPrecoInsumo(alt.custoUnit,alt.unidade))}</strong><br>${alt.data?formatDateBR(alt.data):'Sem data'}</small>`).join('');
     return `<tr${historico.length>12?' class="historico-longo"':''}>
       <td><b>${escaparHtml(atual.item)}</b><small>${escaparHtml(atual.tipo)} · ${historico.length} ${historico.length===1?'compra':'compras'}</small></td>
       <td class="num">${quantidade}</td>
-      <td class="num"><b>${escaparHtml(formatPrecoCompraComercial(atual))}</b><small>${atual.data?formatDateBR(atual.data):'Sem data'}</small>${variacao}</td>
+      <td class="num"><b>${escaparHtml(formatPrecoCompraComercial(atual))}</b><small>${atual.data?formatDateBR(atual.data):'Sem data'}</small><small>Qtd.: ${escaparHtml(formatQuantidadeCompra(atual))}</small><small>Base: ${escaparHtml(formatPrecoInsumo(atual.custoUnit,atual.unidade))}</small>${variacao}</td>
       <td class="num">${melhorHtml}</td>
       <td>${anteriores||'<span class="quieto">—</span>'}</td>
+      <td>${alternativas||'<span class="quieto">Sem outro fornecedor comparável</span>'}</td>
       <td class="num forte">${formatCurrencyBR(total)}</td>
     </tr>`;
   }).join('');
@@ -19896,8 +19873,8 @@ const { useState, useEffect, useMemo, useRef } = React;
               <div><span>Última compra</span><b>${f.recente ? formatDateBR(f.recente) : '—'}</b></div>
             </div>
             <table class="t-fornecedor-compras">
-              <thead><tr><th>Produto</th><th class="num">Qtd. total</th><th class="num">Último preço</th><th class="num">Melhor preço</th><th>Histórico anterior</th><th class="num">Total gasto</th></tr></thead>
-              <tbody>${linhas || '<tr><td colspan="6" class="quieto">Nenhuma compra neste grupo.</td></tr>'}</tbody>
+              <thead><tr><th>Produto</th><th class="num">Qtd. total</th><th class="num">Último preço</th><th class="num">Melhor preço</th><th>3 compras anteriores</th><th>Outros fornecedores</th><th class="num">Total gasto</th></tr></thead>
+              <tbody>${linhas || '<tr><td colspan="7" class="quieto">Nenhuma compra neste grupo.</td></tr>'}</tbody>
             </table>
           </div>`;
         }).join('');
@@ -19955,7 +19932,7 @@ const { useState, useEffect, useMemo, useRef } = React;
           : visao === 'fornecedor'
           ? `<section>
               <h2>Por fornecedor (${fornecedores.length})</h2>
-              <p class="nota">Cada produto aparece uma vez por fornecedor. O último preço e o histórico consideram apenas as compras dos filtros atuais; a variação compara as duas compras mais recentes deste fornecedor na mesma unidade. Quantidade e total gasto somam todas as compras do produto no período. Melhor preço: menor custo por unidade-base comparável no período (kg, L ou un), mesmo quando a embalagem varia.</p>
+              <p class="nota">Cada produto aparece uma vez por fornecedor. O último preço e o histórico consideram apenas as compras dos filtros atuais; a variação compara as duas compras mais recentes deste fornecedor na mesma unidade. Comparativo: último preço registrado por unidade-base de outros fornecedores, inclusive fora dos filtros de data e busca. Histórico anterior: até três compras anteriores dentro dos filtros. Quantidade e total gasto somam todas as compras do produto no período. Melhor preço: menor custo por unidade-base comparável no período (kg, L ou un), mesmo quando a embalagem varia.</p>
               ${tabelaMesFornecedor}
               ${tabelaMesFornecedor ? '<div class="subtitulo-detalhes">Produtos consolidados por fornecedor</div>' : ''}
               ${blocosFornecedores || '<p class="quieto">Nenhum fornecedor nos filtros atuais.</p>'}
@@ -20085,6 +20062,7 @@ const { useState, useEffect, useMemo, useRef } = React;
             footer { margin-top: 16px; padding-top: 7px; border-top: 1px solid #bbb; color: #666; font-size: 8pt; }
             @media screen and (max-width: 700px) { .duas { grid-template-columns: 1fr; } .placar { grid-template-columns: 1fr 1fr; } }
           ${CSS_RELATORIO_PLANILHA}
+          ${visao === "fornecedor" ? `@page {size:A4 landscape;margin:12mm;} body{font-size:10pt;max-width:1100px;} .grupo-fornecedor-nome b{font-size:15pt;} .grupo-fornecedor-cabecalho b{font-size:13pt;} .grupo-fornecedor-cabecalho small,.grupo-fornecedor-cabecalho span{font-size:10pt;} .t-fornecedor-compras th:nth-child(1){width:20%;} .t-fornecedor-compras th:nth-child(2){width:10%;} .t-fornecedor-compras th:nth-child(3),.t-fornecedor-compras th:nth-child(4){width:13%;} .t-fornecedor-compras th:nth-child(5){width:20%;} .t-fornecedor-compras th:nth-child(6){width:15%;} .t-fornecedor-compras th:nth-child(7){width:9%;} table.t-fornecedor-compras th,table.t-fornecedor-compras td,table.t-mes-fornecedor th,table.t-mes-fornecedor td{font-size:10pt;padding:6px;white-space:normal;overflow-wrap:anywhere;vertical-align:top;} .t-fornecedor-compras small,.t-fornecedor-compras .historico-preco{font-size:9pt;line-height:1.4;margin-bottom:5px;} .historico-preco+.historico-preco{border-top:1px solid #ddd;padding-top:4px;} .t-mes-fornecedor th:first-child,.t-mes-fornecedor td:first-child{width:28%;} .mes-fornecedor-bloco{break-inside:auto;} @media print{.grupo-fornecedor{break-before:page;page-break-before:always;} .grupo-fornecedor-cabecalho{break-after:avoid;} .duas{break-before:page;}}` : ""}
           </style></head><body>
           ${BARRA_ACOES_HTML}
           <header>
@@ -23318,7 +23296,8 @@ ${BARRA_ACOES_HTML}
             fornecedores: porFornecedor,
             extrato: comprasDetalhadas,
             totalComprasFiltradas: comprasAgrupadas.length,
-            cruzadaMensal: cruzadaMensalLimitada
+            cruzadaMensal: cruzadaMensalLimitada,
+            comprasComparacao: porTipo
           }));
           janela.document.close();
 
