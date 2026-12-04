@@ -29,6 +29,14 @@
         <div id="nfe-auth-mfa" style="display:none">
           <p id="nfe-auth-instructions" style="line-height:1.5"></p>
           <img id="nfe-auth-qr" alt="Código QR para configurar o autenticador" style="display:none;width:190px;height:190px;margin:12px auto">
+          <details id="nfe-auth-manual" style="display:none;margin:12px 0;padding:12px;background:#f2f5ee;border-radius:10px">
+            <summary style="cursor:pointer;font-weight:700;color:#285a41">Não consigo escanear o QR Code</summary>
+            <p style="line-height:1.5">No aplicativo autenticador, escolha adicionar uma conta e inserir uma chave de configuração manualmente. Selecione código baseado em tempo (TOTP).</p>
+            <label>Chave de configuração<input id="nfe-auth-secret" type="text" readonly autocomplete="off" spellcheck="false" style="display:block;width:100%;box-sizing:border-box;padding:10px;font:14px monospace;margin:7px 0"></label>
+            <button id="nfe-auth-copy" type="button" style="width:100%;padding:10px;background:#285a41;color:white;border:0;border-radius:8px">Copiar chave</button>
+            <p id="nfe-auth-copy-status" role="status" style="font-size:12px"></p>
+            <p style="line-height:1.5">Volte a esta página e digite o código de 6 dígitos gerado pelo aplicativo. Não compartilhe a chave.</p>
+          </details>
           <label>Código de 6 dígitos<input id="nfe-auth-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" style="display:block;width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:8px;margin-top:5px"></label>
           <button id="nfe-auth-verify" type="button" style="width:100%;padding:12px;margin-top:12px;background:#285a41;color:white;border:0;border-radius:8px;font-weight:700;cursor:pointer">Validar código</button>
         </div>
@@ -44,6 +52,13 @@
     const help = get("nfe-auth-help");
     const qr = get("nfe-auth-qr");
     const instructions = get("nfe-auth-instructions");
+    const manual = get("nfe-auth-manual");
+    const secret = get("nfe-auth-secret");
+    get("nfe-auth-copy").addEventListener("click", async () => {
+      if (!secret.value) return;
+      try { await navigator.clipboard.writeText(secret.value); get("nfe-auth-copy-status").textContent = "Chave copiada. Cole no autenticador."; }
+      catch { secret.focus(); secret.select(); get("nfe-auth-copy-status").textContent = "Selecione e copie a chave manualmente."; }
+    });
     const code = get("nfe-auth-code");
     const cancel = get("nfe-auth-cancel");
     const verify = get("nfe-auth-verify");
@@ -58,6 +73,7 @@
       const pwd = get("nfe-auth-password");
       if (pwd) pwd.value = "";
       code.value = "";
+      secret.value = "";
       qr.removeAttribute("src");
       overlay.remove();
       if (previousFocus?.focus) previousFocus.focus();
@@ -82,16 +98,23 @@
         instructions.textContent = "Digite o código do seu aplicativo autenticador para continuar.";
       } else {
         const { data: enrollment, error: enrollError } = await client.auth.mfa.enroll({
-          factorType: "totp", friendlyName: "Controle Produ - NF-e"
+          factorType: "totp", friendlyName: "Controle Produ - " + Date.now()
         });
         if (enrollError) throw enrollError;
         factorId = enrollment.id;
         instructions.textContent = "Primeiro, escaneie o QR Code usando Google Authenticator, Microsoft Authenticator ou outro aplicativo TOTP. Depois digite o código gerado.";
+        const setupKey = enrollment.totp?.secret;
+        if (typeof setupKey === "string" && /^[A-Z2-7]+$/i.test(setupKey)) {
+          secret.value = setupKey;
+          manual.style.display = "block";
+          manual.open = true;
+          instructions.textContent = "Escaneie o QR Code ou copie a chave abaixo para configurar o autenticador no mesmo celular.";
+        }
         if (enrollment.totp?.qr_code && /^data:image\/(svg\+xml|png)/i.test(enrollment.totp.qr_code)) {
           qr.src = enrollment.totp.qr_code;
           qr.style.display = "block";
         } else {
-          instructions.textContent += " Caso o QR Code não apareça, entre em contato com o suporte antes de cadastrar o certificado.";
+          if (!secret.value) instructions.textContent += " Caso o QR Code não apareça, entre em contato com o suporte.";
         }
       }
       loginForm.style.display = "none";
