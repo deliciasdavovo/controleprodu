@@ -79,7 +79,7 @@
       if (previousFocus?.focus) previousFocus.focus();
       if (error) reject(error); else resolve();
     };
-    const fail = (e) => { err.textContent = e?.message || "Não foi possível autenticar. Verifique os dados."; };
+    const fail = (e) => { err.textContent = /friendly name|already exists/i.test(e?.message || "") ? "Existe uma configuração anterior incompleta. Feche esta janela, atualize a página e tente novamente." : (e?.message || "Não foi possível autenticar. Verifique os dados."); };
     const waiting = (value) => {
       busy = value;
       loginForm.querySelector("button").disabled = value;
@@ -97,8 +97,14 @@
         factorId = existing.id;
         instructions.textContent = "Digite o código do seu aplicativo autenticador para continuar.";
       } else {
+        // Discard only incomplete TOTP enrollments; never remove verified factors.
+        const pending = (factors?.all || []).filter(f => f.factor_type === "totp" && f.status === "unverified");
+        for (const f of pending) {
+          const { error: cleanupError } = await client.auth.mfa.unenroll({ factorId: f.id });
+          if (cleanupError) throw cleanupError;
+        }
         const { data: enrollment, error: enrollError } = await client.auth.mfa.enroll({
-          factorType: "totp", friendlyName: "Controle Produ - " + Date.now()
+          factorType: "totp", friendlyName: "Controle Produ - " + crypto.randomUUID()
         });
         if (enrollError) throw enrollError;
         factorId = enrollment.id;
